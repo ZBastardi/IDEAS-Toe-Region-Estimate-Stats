@@ -1,0 +1,127 @@
+%% Toe Region Lagrangian Strain Analysis & Publication Plot (with Overall Average Bar)
+clear; clc; close all;
+
+% Raw Lagrangian strain data converted to % (rows = fibers 1-3, cols = slides 1-3)
+HE    = [0.049601758, 0.079246134, 0.109160374;
+         0.084295178, 0.130515633, 0.121011740;
+         0.102641568, 0.483439597, 0.024918837] * 100;
+
+Movat = [0.071245077, 0.048337823, 0.091041635;
+         0.061495485, 0.167914223, 0.068861641;
+         0.049069833, 0.128611545, 0.043070181] * 100;
+
+Pic   = [0.166459302, 0.099840683, 0.166032285;
+         0.017958502, 0.092533417, 0.177380448;
+         0.054694389, 0.177032247, 0.237085435] * 100;
+
+% Slide-averaged values (n = 3 slides per stain)
+slide_means = [mean(HE, 1)', mean(Movat, 1)', mean(Pic, 1)'];
+
+% All individual fiber values (n = 9 fibers per stain)
+all_fibers  = [HE(:), Movat(:), Pic(:)];
+
+% --- CHOOSE WHICH DATASET TO PLOT ---
+% Set plot_data = slide_means (n=3/group) OR all_fibers (n=9/group)
+plot_data = all_fibers; 
+
+% Run One-Way ANOVA across the 3 stains ONLY (excludes the pooled bar)
+[p_val, anova_tbl, stats] = anova1(plot_data, {'H&E', 'Movat', 'Picrosirius Red'}, 'off');
+fprintf('One-Way ANOVA p-value: %.4f\n', p_val);
+
+% Pooled dataset across all stains
+pooled_vals  = plot_data(:);
+overall_mean = mean(pooled_vals);
+overall_sd   = std(pooled_vals);
+fprintf('Overall Toe Region Strain: %.2f%% +/- %.2f%%\n', overall_mean, overall_sd);
+
+%% Create Formatted Bar + Jittered Scatter Plot (4 Bars)
+figure('Color', 'w', 'Position', [200, 200, 760, 520]);
+hold on;
+
+groups = {'H&E', 'Movat', 'Picrosirius Red', 'Overall Mean'};
+x_pos  = 1:4;
+means  = [mean(plot_data, 1), overall_mean];
+stds   = [std(plot_data, 0, 1), overall_sd];
+
+% Put data into a cell array so the 4th group can hold all pooled points
+group_data = {plot_data(:,1), plot_data(:,2), plot_data(:,3), pooled_vals};
+
+% Custom color palette (3 stains + distinct muted teal/green for Overall Mean)
+bar_colors = [0.45 0.45 0.45;   % Slate Gray (H&E)
+              0.35 0.60 0.90;   % Soft Blue (Movat)
+              0.88 0.42 0.35;   % Soft Coral/Red (Picrosirius Red)
+              0.32 0.68 0.58];  % Soft Sage/Teal (Overall Mean)
+
+dot_colors = [0.20 0.20 0.20;   % Dark Charcoal
+              0.15 0.42 0.78;   % Rich Blue
+              0.78 0.24 0.18;   % Rich Coral/Red
+              0.14 0.48 0.38];  % Rich Teal
+
+% 1. Plot semi-transparent bars with thin black outlines
+for i = 1:4
+    b = bar(x_pos(i), means(i), 0.72);
+    b.FaceColor = bar_colors(i, :);
+    b.FaceAlpha = 0.50;
+    b.EdgeColor = [0.2 0.2 0.2];
+    b.LineWidth = 0.8;
+end
+
+% 2. Overlay jittered individual points
+rng(42);
+for i = 1:4
+    y_vals = group_data{i};
+    if exist('swarmchart', 'file')
+        s = swarmchart(repmat(x_pos(i), size(y_vals)), y_vals, 28, dot_colors(i, :), 'filled');
+        s.XJitterWidth = 0.28;
+        s.MarkerFaceAlpha = 0.75;
+    else
+        x_jitter = x_pos(i) + (rand(size(y_vals)) - 0.5) * 0.22;
+        scatter(x_jitter, y_vals, 28, dot_colors(i, :), 'filled', 'MarkerFaceAlpha', 0.75);
+    end
+end
+
+% 3. Plot solid black +/- 1 SD error bars on top
+errorbar(x_pos, means, stds, 'k', 'LineStyle', 'none', ...
+    'LineWidth', 1.4, 'CapSize', 8);
+
+% 4. Add thin horizontal baseline at y = 0 and subtle vertical divider before Overall Mean
+yline(0, '-', 'Color', [0.3 0.3 0.3], 'LineWidth', 0.8);
+xline(3.5, '--', 'Color', [0.65 0.65 0.65], 'LineWidth', 0.9);
+
+% 5. Add Omnibus Significance Bracket ('n.s.') across the 3 stains (bars 1 to 3)
+max_y     = max([pooled_vals; (means + stds)']);
+bracket_y = max_y + 0.08 * max_y;
+tick_drop = 0.03 * max_y;
+
+plot([1, 1, 3, 3], [bracket_y - tick_drop, bracket_y, bracket_y, bracket_y - tick_drop], ...
+    '-k', 'LineWidth', 1.2);
+
+if p_val >= 0.05
+    sig_label = sprintf('n.s. (p = %.2f)', p_val);
+else
+    sig_label = sprintf('* (p = %.3f)', p_val);
+end
+
+text(2, bracket_y + 0.015 * max_y, sig_label, ...
+    'HorizontalAlignment', 'center', ...
+    'VerticalAlignment', 'bottom', ...
+    'FontName', 'Helvetica', ...
+    'FontSize', 11, ...
+    'FontWeight', 'bold');
+
+% 6. Match axes styling, typography, and layout
+ax = gca;
+ax.Box        = 'on';
+ax.LineWidth  = 0.8;
+ax.FontName   = 'Helvetica';
+ax.FontSize   = 11;
+ax.TickDir    = 'in';
+ax.XTick      = x_pos;
+ax.XTickLabel = groups;
+xlim([0.2, 4.8]);
+ylim([-5, bracket_y + 0.14 * max_y]);
+
+ylabel('Toe Region Length (% Lagrangian Strain)', 'FontSize', 12);
+title('Toe Region Length by Histological Stain and Pooled Average', 'FontSize', 12, 'FontWeight', 'bold');
+
+hold off;
